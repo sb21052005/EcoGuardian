@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Bin AI Demo</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #1a1a1a; color: white; text-align: center; padding: 20px; margin: 0; }
+        .container { max-width: 900px; margin: 0 auto; }
+        
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        h1 { margin: 0; font-size: 24px; }
+        
+        .controls { display: flex; gap: 10px; justify-content: center; margin-bottom: 20px; flex-wrap: wrap; }
+        input { padding: 12px; border-radius: 5px; border: none; width: 180px; font-size: 16px; }
+        
+        .btn { padding: 12px 20px; font-size: 15px; cursor: pointer; border: none; border-radius: 5px; font-weight: bold; transition: 0.2s; color: white; text-decoration: none; }
+        .btn-blue { background: #3b82f6; }
+        .btn-auth { background: #8b5cf6; }
+        .btn-scan { background: #f59e0b; cursor: not-allowed; opacity: 0.5; }
+        .btn-throw { background: #10b981; cursor: not-allowed; opacity: 0.5; }
+        .btn-gray { background: #4b5563; font-size: 14px; padding: 8px 15px; }
+        .btn.active { cursor: pointer; opacity: 1; }
+        .btn:hover:not(:disabled):not(.disabled) { transform: translateY(-1px); filter: brightness(1.1); }
+        
+        .status { margin: 15px; font-weight: bold; color: #fbbf24; height: 24px; font-size: 18px; }
+        
+        #video-container { 
+            margin-top: 10px; 
+            border: 2px solid #444; 
+            background: #000; 
+            width: 100%;
+            max-width: 640px;
+            height: 480px;
+            margin-left: auto;
+            margin-right: auto;
+            display: flex; 
+            align-items: center; 
+            justify-content: center;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+        }
+        img { width: 100%; height: 100%; object-fit: contain; display: none; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <h1>♻️ Smart Bin AI Demo</h1>
+        <a href="admin.html" class="btn btn-gray">Admin Dashboard 📊</a>
+    </div>
+    
+    <div class="controls">
+        <input type="text" id="username" placeholder="Enter Name">
+        <button class="btn btn-blue" onclick="register()">1. Register</button>
+        <button class="btn btn-auth" onclick="login()">2. Authenticate</button>
+        <button id="btn-id" class="btn btn-scan" onclick="identifyTrash()" disabled>3. Identify Trash 🔍</button>
+        <button id="btn-throw" class="btn btn-throw" onclick="throwTrash()" disabled>4. Throw Trash 🗑️</button>
+    </div>
+
+    <div class="status" id="status-msg">System Ready</div>
+
+    <div id="video-container">
+        <div id="placeholder" style="color: #666;">Camera Feed will appear here...</div>
+        <img id="video-feed" src="" alt="Live Stream">
+    </div>
+</div>
+
+<script>
+    const API_URL = "http://localhost:5000";
+    let currentUser = null;
+    let identifiedType = null;
+
+    async function register() {
+        const name = document.getElementById('username').value;
+        if(!name) return updateStatus("⚠️ Please enter a name first.", "yellow");
+
+        updateStatus("📸 Look at camera... Registering...", "cyan");
+        try {
+            const res = await fetch(`${API_URL}/register_face`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: name })
+            });
+            const data = await res.json();
+            if(data.status === 'success') {
+                updateStatus(`✅ Registered! ID: ${data.user_id}`, "#4ade80");
+            } else {
+                updateStatus(`❌ Error: ${data.message}`, "#f87171");
+            }
+        } catch(e) { updateStatus("❌ Server Error", "#f87171"); }
+    }
+
+    async function login() {
+        updateStatus("🔍 Authenticating... Look at camera", "cyan");
+        try {
+            const res = await fetch(`${API_URL}/login`, { method: 'POST' });
+            const data = await res.json();
+            if(data.status === 'success') {
+                currentUser = data.user_id;
+                updateStatus(`🔓 Unlocked! User ${data.user_id}. Step 3 Unlocked.`, "#4ade80");
+                
+                const btn = document.getElementById('btn-id');
+                btn.disabled = false;
+                btn.classList.add('active');
+            } else {
+                updateStatus(`❌ Login Failed: ${data.message}`, "#f87171");
+            }
+        } catch(e) { updateStatus("❌ Server Error", "#f87171"); }
+    }
+
+    async function identifyTrash() {
+        if (!currentUser) return updateStatus("⚠️ Authenticate first!", "yellow");
+        
+        updateStatus("🔍 Scanning Object... Hold in center...", "orange");
+        startStream(`${API_URL}/identify_feed`);
+        
+        // Poll for result
+        checkIdentificationResult();
+    }
+
+    async function checkIdentificationResult() {
+        const interval = setInterval(async () => {
+            try {
+                const res = await fetch(`${API_URL}/check_status`);
+                const data = await res.json();
+                
+                if (data.status === 'IDENTIFIED') {
+                    clearInterval(interval);
+                    identifiedType = data.type;
+                    updateStatus(`✅ Detected: ${identifiedType}! Step 4 Unlocked.`, "#4ade80");
+                    
+                    const btn = document.getElementById('btn-throw');
+                    btn.disabled = false;
+                    btn.classList.add('active');
+                    
+                    setTimeout(() => {
+                        document.getElementById('video-feed').style.display = 'none';
+                        document.getElementById('placeholder').style.display = 'block';
+                    }, 2000);
+                }
+            } catch(e) {}
+        }, 1000);
+    }
+
+    function throwTrash() {
+        if (!identifiedType) return updateStatus("⚠️ Identify Trash first!", "yellow");
+        
+        updateStatus(`♻️ Throwing ${identifiedType}... Follow the Bins!`, "#10b981");
+        startStream(`${API_URL}/throw_waste_feed?type=${identifiedType}`);
+        
+        const btn = document.getElementById('btn-throw');
+        btn.disabled = true;
+        btn.classList.remove('active');
+    }
+
+    function startStream(url) {
+        const img = document.getElementById('video-feed');
+        const placeholder = document.getElementById('placeholder');
+        
+        // --- CRITICAL FIX ---
+        // Properly checks if URL already has '?' or needs one
+        const separator = url.includes('?') ? '&' : '?';
+        img.src = `${url}${separator}t=${new Date().getTime()}`;
+        
+        img.style.display = "block";
+        placeholder.style.display = "none";
+    }
+
+    function updateStatus(msg, color) {
+        const el = document.getElementById('status-msg');
+        el.innerText = msg;
+        if(color) el.style.color = color;
+    }
+</script>
+
+</body>
+</html>

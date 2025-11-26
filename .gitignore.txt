@@ -1,0 +1,36 @@
+Python
+
+pycache/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+Environment variables
+
+.env
+
+VS Code
+
+.vscode/
+
+Database (if using SQLite, though we use MySQL)
+
+*.db
+*.sqlite3
+
+Logs
+
+*.log
+
+Large AI Models (if downloaded locally)
+
+*.h5
+*.pb
+*.onnx
+
+OS
+
+.DS_Store
+Thumbs.db
